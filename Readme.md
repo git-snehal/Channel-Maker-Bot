@@ -2,86 +2,235 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.8%2B-blue.svg" alt="Python Version">
-  <img src="https://img.shields.io/badge/Pyrogram-Asyncio-orange.svg" alt="Framework">
+  <img src="https://img.shields.io/badge/Telethon-Asyncio-orange.svg" alt="Framework">
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License">
   <img src="https://img.shields.io/badge/Telegram-Userbot-informational.svg" alt="Telegram">
 </p>
 
-A robust, asynchronous Telegram userbot designed to automate the creation and organization of anime broadcast channels. It maps lists of anime titles grouped by days, generates fixed-format configuration commands per channel, and produces a structured summary report complete with secure invite links.
+A Telegram userbot that turns an anime list into ready-to-use channels. It runs on your own Telegram account.
 
-> **⚠️ Security Note:** This tool **does not** include automated admin-granting features. Adding bots or users as administrators to created channels is a manual security step performed via Telegram's native UI using the generated invite links.
+For each title in your list, the bot:
+
+1. Creates a channel and its invite link
+2. Adds your admins and bots
+3. Gets the bot link from your link bot
+4. Adds the channel to your Telegram folder
+5. Posts the info card and your sticker
+6. Sets the channel picture
+
+Then it sends you a report with all the links.
+
+> **⚠️ Admin rights:** the bot gives everyone you name as an admin full rights, including the right to add other admins. Only name accounts and bots you trust.
+
+> **ℹ️ Private/Public:** the bot asks for this, but every channel is currently created as private.
 
 ---
 
-## ✨ Key Features
+## 🛠️ Setup
 
-* **Day-Grouped Batch Creation:** Seamlessly parses lists sorted by days and creates dedicated Telegram channels.
-* **Smart Flood-Wait Protection:** Detects Telegram rate limits, stops safely, saves state to disk (`state.json`), waits out the penalty, and notifies you when it is safe to resume.
-* **Resumable State Management:** Interrupted batches (due to crashes, restarts, or flood-waits) can be resumed right where they left off via `/resume`.
-* **Configurable Throttling:** Built-in randomized delays (`MIN_DELAY`, `MAX_DELAY`) between channels and extended cooling breaks (`COOLDOWN_EVERY`, `COOLDOWN_MIN`, `COOLDOWN_MAX`) to protect your account.
-* **Strict Access Control:** Restricted exclusively to your account via `OWNER_ID` verification.
+### 1. Get your keys
 
----
+- **Telegram (required):** open [my.telegram.org](https://my.telegram.org), go to **API development tools** and create an app to get your `api_id` and `api_hash`.
+- **TMDB (optional, for channel pictures):** get a free key from [TMDB's API settings](https://www.themoviedb.org/settings/api). Without it, the bot uses the picture from the info card.
 
-## 🛠️ Setup Guide
+### 2. Install
 
-### 1. Get Telegram API Credentials
-Head over to [my.telegram.org](https://my.telegram.org), navigate to **API development tools**, and create a new application to obtain your `api_id` and `api_hash`.
-
-### 2. Install Dependencies
-Clone the repository and install the required Python libraries:
 ```bash
-git clone [https://github.com/your-username/anime-channel-creator-bot.git](https://github.com/your-username/anime-channel-creator-bot.git)
-cd anime-channel-creator-bot
+git clone https://github.com/git-snehal/Channel-Maker-Bot.git
+cd Channel-Maker-Bot
 pip install -r requirements.txt
-3. Configure Environment VariablesCopy the template configuration file and open .env in your preferred text editor:Bashcp .env.example .env
-Fill in your credentials:Code snippetAPI_ID=your_api_id_here
-API_HASH=your_api_hash_here
-OWNER_ID=
-(Leave OWNER_ID blank for the initial run).4. Authenticate Your AccountRun the bot for the first time to generate your session file:Bashpython3 bot.py
-Follow the interactive prompts to enter your phone number, login code, and 2FA password (if enabled).Upon successful login, the script will output your numeric Telegram user ID in the terminal.5. Secure Your BotOpen .env again and set your OWNER_ID:Code snippetOWNER_ID=123456789
-This guarantees that only you can trigger commands, preventing unauthorized access even if someone messages your account.6. Run in ProductionKeep the script running persistently on a VPS using a terminal multiplexer like tmux, screen, or a systemd service:Bashtmux new -s userbot
-python3 bot.py
-# Press Ctrl+B then D to detach safely
-📱 UsageSend /makechannel in any private chat with yourself (e.g., Saved Messages).The bot will prompt you for channel visibility:PlaintextPrivate or Public? Reply with `private` or `public`.
-Send your list structured by days:PlaintextMonday
-Black Clover
-Reincarnated as a Sword
-Cyberpunk
+```
 
-Tuesday
-Jujutsu Kaisen
-📊 Sample Output ReportOnce processing completes, the bot outputs a comprehensive summary report:PlaintextMonday
-Black Clover
-/add_channel -1001234567890 F
-/add_anime -1001234567890 Black Clover
-Invite: [https://t.me/+xxxxxxxx](https://t.me/+xxxxxxxx)
+### 3. Fill in `.env`
 
-Cyberpunk
-/add_channel -1009876543210 F
-/add_anime -1009876543210 Cyberpunk
-Invite: [https://t.me/+yyyyyyyy](https://t.me/+yyyyyyyy)
+Git tracks `.env`, so first tell it to ignore your changes. Otherwise your keys could be uploaded with your next commit:
 
-Tuesday
-Jujutsu Kaisen
-/add_channel -1005556667770 F
-/add_anime -1005556667770 Jujutsu Kaisen
-Invite: [https://t.me/+zzzzzzzz](https://t.me/+zzzzzzzz)
-🎛️ Commands ReferenceCommandDescription/makechannelStarts a new batch channel creation workflow./statusDisplays live progress of an active batch (X / Y channels completed)./resumeResumes an interrupted batch from where it left off./cancelDiscards the current in-progress batch state./addadminGrants admin privileges to specified bots or users (e.g., /addadmin @xyz @yzx).🛡️ Flood-Wait & Safety ArchitectureImmediate Halt: If Telegram triggers a rate-limit error, the bot stops instantly rather than looping or risking a ban.State Persistence: Progress is instantly saved to state.json.Internal Timers: The bot calculates the required wait time, sleeps internally, and notifies you when cleared:✅ Flood wait cleared. Send /resume to continue.Manual Gate: The bot never auto-resumes—you maintain full control over when execution continues.💡 Tip: If you encounter persistent rate limits, increase MIN_DELAY and MAX_DELAY values inside your .env configuration rather than forcing throughput.📁 File StructurePlaintext├── bot.py              # Core userbot logic & event handlers
-├── .env.example        # Template configuration file
-├── requirements.txt    # Python package dependencies
-└── state.json          # Auto-generated runtime state (ignored in git)
-🔒 Security Best PracticesAlways add a .gitignore to prevent leaking sensitive files:Code snippet.env
-*.session
-state.json
-__pycache__/
-Use an established Telegram account with normal activity history rather than a brand-new account to minimize automated flagging risks.
+```bash
+git update-index --skip-worktree .env
+```
+
+| Setting | What it is |
+|---|---|
+| `API_ID`, `API_HASH` | Your Telegram keys |
+| `OWNER_ID` | Your numeric Telegram ID. Leave it blank for the first run |
+| `TARGET_GROUP` | ID or @username of the group where the search bot answers `/a <title>`. Blank means no info cards |
+| `TMDB_API_KEY` | Your TMDB key (optional) |
+| `SESSION_NAME` | Name of the login file |
+| `MIN_DELAY`, `MAX_DELAY` | Seconds to wait between channels |
+| `COOLDOWN_EVERY` | Take a longer break after this many channels |
+| `COOLDOWN_MIN`, `COOLDOWN_MAX` | Length of that break, in seconds |
+
+### 4. Log in and set your ID
+
+```bash
+python Bot.py
+```
+
+Enter your phone number, the login code and your 2FA password if you have one. The bot then prints a line like `Logged in as ... (id=123456789)`.
+
+Stop it, put that number in `OWNER_ID`, and start it again. **The bot ignores every command until `OWNER_ID` is set.**
+
+To keep it running on a Linux VPS, start it inside `tmux`.
+
 ---
 
-<ElicitationsGroup message="Here are a few ways we can continue improving your GitHub profile and repositories:">
-  <Elicitation label="Create a `.gitignore` and `requirements.txt` template" query="Create a robust .gitignore file and requirements.txt template for this Python Telegram userbot project."/>
-  <Elicitation label="Draft a professional GitHub profile README (profile overview)" query="Help me draft a professional GitHub profile README.md to showcase my programming background, anime projects, and development stack."/>
-  <Elicitation label="Refactor configuration loading into a clean Python module" query="Show me how to refactor the configuration loading in bot.py using python-dotenv with clean validation checks."/>
-</ElicitationsGroup>
+## ☁️ Run in Google Colab
 
-<FollowUp label="Would you like me to generate a clean .gitignore file specifically tailored f
+The bot is kept in your Google Drive, so your login and progress survive when Colab disconnects.
+
+**1. Add your keys.** Open the 🔑 **Secrets** panel on the left in Colab. Add `API_ID`, `API_HASH`, `TARGET_GROUP` and `TMDB_API_KEY`, and turn on notebook access for each one. Don't type keys into the notebook itself.
+
+**2. Install.** Run this cell each time you open Colab:
+
+```python
+from google.colab import drive
+drive.mount('/content/drive')
+
+import os
+if not os.path.exists('/content/drive/MyDrive/Channel-Maker-Bot'):
+    !git clone https://github.com/git-snehal/Channel-Maker-Bot.git /content/drive/MyDrive/Channel-Maker-Bot
+%cd /content/drive/MyDrive/Channel-Maker-Bot
+!pip install -q -r requirements.txt
+```
+
+**3. Load your keys:**
+
+```python
+import os
+from google.colab import userdata
+
+for name in ['API_ID', 'API_HASH', 'OWNER_ID', 'TARGET_GROUP', 'TMDB_API_KEY']:
+    try:
+        os.environ[name] = userdata.get(name).strip()
+        print(name, 'loaded')
+    except Exception:
+        print(name, 'is missing, or notebook access is off')
+```
+
+**4. Start the bot:**
+
+```python
+!python -u Bot.py
+```
+
+The first time, log in and copy the `id=` number it prints. Stop the cell, add the number as an `OWNER_ID` secret, then run steps 3 and 4 again.
+
+**Good to know**
+
+- Keep the Colab tab open. Colab stops when it's idle or reaches its time limit, so it isn't suited to running the bot 24/7.
+- If it stops during a batch, run steps 2 to 4 again and send `/resume`.
+- Run the bot in only one place at a time.
+- To get a newer version of the bot, run `!git pull` after step 2.
+- **Never share the `Channel-Maker-Bot` folder in your Drive.** Its `.session` file gives full access to your Telegram account.
+
+---
+
+## 📱 Usage
+
+1. **Set a sticker (optional):** reply to a sticker with `/setsticker`.
+2. **Create a Telegram folder (optional)** with at least one chat in it. Telegram doesn't allow empty folders.
+3. **Send `/makechannel`**, for example in Saved Messages, and answer in the same chat:
+   - Private or public
+   - Admin usernames, separated by spaces, or `none`
+   - Which of those admins is the link bot, or `none`
+   - The folder name, or `none`
+   - Your anime list
+4. **Check the list** the bot sends back. You can send more titles to add them.
+5. **Send `start`.** No channel is created before this.
+
+Try 2 titles first before running a long list.
+
+### List formats
+
+All of these work, and you can send a long list in several messages.
+
+**Plain:**
+
+```
+Monday
+Black Clover
+Cyberpunk
+
+Tuesday
+Jujutsu Kaisen
+```
+
+**Bullets with dates** (the dates and headings are left out):
+
+```
+❄️ Winter 2027 ANIME LIST ❄️
+
+❄️ Monday
+
+• Red Riding Hood: A Detective Story - 11/01/2027
+• SAKAMOTO DAYS Season 2 - 18/01/2027
+```
+
+**Boxed schedule** (bold letters and split titles are fine):
+
+```
+╔ 𝗠𝗢𝗡𝗗𝗔𝗬
+━━━━━━━━━━━━━━━━━━━━━━
+🌸 4 January, 2027
+╭─────────────────────────────
+│ ❯ 𝗜𝗿𝘂𝗺𝗮-𝗸𝘂𝗻: 𝗜𝗿𝘂𝗠𝗮𝗳𝗶𝗮
+│ 𝗘𝗱𝗶𝘁𝗶𝗼𝗻 ❞
+│ ⏰ 7:30 PM
+╰─────────────────────────────
+```
+
+### Sample report
+
+```
+🔗 Monday
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+• Black Clover
+Bot link: https://t.me/YourLinkBot?start=xxxx
+/add_anime Clover, Black Clover, -1001234567890
+Invite: https://t.me/+xxxxxxxx
+🛡 Admins: @YourLinkBot, @AnotherBot
+🖼 Pfp: TMDB (Black Clover)
+
+✅ Completed: 1/1
+📤 Info cards posted: 1, stickers posted: 1
+🖼 Pfps set: 1
+📁 Added to folder 'Winter 2027': 1
+```
+
+If the link bot doesn't send a link, the report shows the `/add_channel` command so you can send it yourself.
+
+---
+
+## 🎛️ Commands
+
+| Command | What it does |
+|---|---|
+| `/makechannel` | Start a new batch |
+| `/addadmin @user1 @user2` | Add admins to existing channels. Send the channels' @usernames or links next, then `start` |
+| `/setsticker` | Reply to a sticker to save it as the default |
+| `/setfolder <name>` | Change the folder for the current batch |
+| `/status` | Show progress |
+| `/resume` | Continue a stopped batch, or retry only the steps that failed |
+| `/report` | Show the report for the current or last batch |
+| `/cancel` | Stop the batch after the channel it's working on |
+
+---
+
+## 🛡️ Limits and safety
+
+- **Telegram rate limits:** if Telegram asks the bot to wait, it pauses and tells you when to send `/resume`. If this happens often, raise `MIN_DELAY` and `MAX_DELAY`.
+- **No duplicates:** progress is saved after every step, so `/resume` continues with the same channel.
+- **Full folders:** a folder holds about 100 chats, or 200 with Telegram Premium. When it's full, use `/setfolder`, then `/resume` at the end to add the channels that missed out.
+- **Your account:** creating many channels quickly can get an account limited. Use an established account and keep the delays.
+- **Keep private:** never share or upload your filled-in `.env` or any `*.session` file.
+
+## 📁 Files
+
+```
+├── Bot.py              # The bot
+├── .env                # Settings template
+├── requirements.txt    # Python packages
+├── state.json          # Batch progress (created by the bot)
+├── default_sticker.webp  # Saved sticker (created by the bot)
+└── *.session           # Your Telegram login (created by the bot)
+```
