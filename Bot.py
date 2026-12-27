@@ -13,6 +13,7 @@ Commands (work in your own Saved Messages / any admin PM with yourself):
   /status            Show current progress of an in-progress batch, if any.
   /report            Retrieve the report for the current or last saved batch.
   /cancel            Stop the current batch (after the channel it is working on).
+                     /resume can continue it later.
 """
 
 import asyncio
@@ -398,67 +399,92 @@ async def promote_admins_to_channel(channel_entity, admin_usernames, promoted):
 # Automated Search & Forward Sequence
 # ---------------------------------------------------------------------------
 
+# The search group can be busy and the search bot slow, so look through many
+# messages, wait up to a minute, and only trust messages that are really ours.
+SEARCH_POLLS = 40
+SEARCH_POLL_SECONDS = 1.5
+NOT_A_RESULT = ("cancel", "back", "close", "delete", "next", "prev")
+
+
+def mentions_title(text, title):
+    """True if `text` contains the title, or the start of a long one."""
+    wanted = _plain(title)[:40].strip()
+    return bool(wanted) and f" {wanted}" in f" {_plain(text or '')}"
+
+
+def pick_result_button(message, anime_name):
+    """The button for this anime, else the first real result, else None."""
+    buttons = [
+        b for row in getattr(message.reply_markup, "rows", None) or [] for b in row.buttons
+        if _plain(b.text) and not any(word in _plain(b.text).split() for word in NOT_A_RESULT)
+    ]
+    wanted = _plain(anime_name)
+    for button in buttons:
+        shown = _plain(button.text)
+        # Long titles are cut off on buttons.
+        if wanted in shown or (len(shown) >= 15 and wanted.startswith(shown)):
+            return button
+    return buttons[0] if buttons else None
+
+
+async def find_search_result(group, sent_msg, anime_name):
+    for _ in range(SEARCH_POLLS):
+        await asyncio.sleep(SEARCH_POLL_SECONDS)
+        messages = await client.get_messages(group, limit=100, min_id=sent_msg.id)
+        for msg in reversed(messages):
+            if msg.out or not getattr(msg.reply_markup, "rows", None):
+                continue
+            if msg.reply_to_msg_id == sent_msg.id or mentions_title(msg.raw_text, anime_name):
+                return msg
+    return None
+
+
+async def find_info_card(group, result_msg, anime_name, button_text):
+    """The search bot's card: its own picture message, posted after the click
+    or put into the results message itself."""
+    unsure = []
+    for _ in range(SEARCH_POLLS):
+        await asyncio.sleep(SEARCH_POLL_SECONDS)
+        messages = await client.get_messages(group, limit=100, min_id=result_msg.id - 1)
+        cards = [m for m in reversed(messages) if m.sender_id == result_msg.sender_id and m.photo]
+        for msg in cards:
+            if mentions_title(msg.raw_text, anime_name) or mentions_title(msg.raw_text, button_text):
+                return msg
+        unsure = cards
+    # The card may use another name for the anime. Accept it only if there is
+    # no other card it could be confused with.
+    return unsure[0] if len(unsure) == 1 else None
+
+
 async def post_info_card(target_group_entity, anime_name, channel_entity):
     """Search the group and forward the info card. Returns (error text or None, card message id)."""
     try:
         logger.info(f"Automation: Sending search query for '{anime_name}'")
         sent_msg = await client.send_message(target_group_entity, f"/a {anime_name}")
-        await asyncio.sleep(3)
 
-        target_msg = None
-        for _ in range(16):
-            await asyncio.sleep(0.7)
-            messages = await client.get_messages(target_group_entity, limit=5)
-            for msg in messages:
-                if msg.id > sent_msg.id and msg.reply_markup and hasattr(msg.reply_markup, 'rows'):
-                    target_msg = msg
-                    break
-            if target_msg:
-                break
-
-        if not target_msg:
-            logger.warning(f"Automation: Could not find inline result message for '{anime_name}'")
+        result_msg = await find_search_result(target_group_entity, sent_msg, anime_name)
+        if not result_msg:
+            logger.warning(f"Automation: No search result for '{anime_name}'")
             return "Info card not posted: no search result", None
 
-        button_clicked = False
-        for row in target_msg.reply_markup.rows:
-            for button in row.buttons:
-                if anime_name.lower() in button.text.lower():
-                    await target_msg.click(text=button.text)
-                    button_clicked = True
-                    break
-            if button_clicked:
-                break
+        button = pick_result_button(result_msg, anime_name)
+        if not button:
+            logger.warning(f"Automation: No result button for '{anime_name}'")
+            return "Info card not posted: the search found nothing", None
 
-        if not button_clicked and target_msg.reply_markup.rows:
-            await target_msg.click(0, 0)
-            button_clicked = True
+        logger.info(f"Automation: Clicking '{button.text}' for '{anime_name}'")
+        await result_msg.click(text=button.text)
 
-        if not button_clicked:
-            logger.warning(f"Automation: No clickable button found for '{anime_name}'")
-            return "Info card not posted: no button to click", None
-
-        logger.info(f"Automation: Clicked button for '{anime_name}', waiting for info card...")
-        await asyncio.sleep(4)
-
-        info_card_msg = None
-        for _ in range(20):
-            await asyncio.sleep(0.7)
-            recent_msgs = await client.get_messages(target_group_entity, limit=5)
-            for msg in recent_msgs:
-                if msg.id > target_msg.id and (msg.media or msg.text):
-                    info_card_msg = msg
-                    break
-            if info_card_msg:
-                break
-
-        if not info_card_msg:
+        card = await find_info_card(target_group_entity, result_msg, anime_name, button.text)
+        if not card:
             logger.warning(f"Automation: Info card message not found for '{anime_name}'")
             return "Info card not posted: card did not arrive", None
 
         logger.info(f"Automation: Forwarding info card anonymously for '{anime_name}'")
-        await client.forward_messages(channel_entity, info_card_msg, drop_author=True)
-        return None, info_card_msg.id
+        # Telegram gives no error if the message was deleted in the meantime.
+        if not await client.forward_messages(channel_entity, card, drop_author=True):
+            return "Info card not posted: it was deleted before it could be forwarded", None
+        return None, card.id
 
     except FloodWaitError:
         raise
@@ -849,7 +875,7 @@ async def finish_cancelled(event, state):
     state["cancelled"] = True
     save_state(state)
     logger.info("Batch cancelled.")
-    await event.respond("🛑 Batch stopped. Send /report to see what was done before it stopped.")
+    await event.respond("🛑 Batch stopped. Send /report to see what was done, or /resume to continue it later.")
 
 
 async def process_batch(event, state, start_message):
@@ -864,6 +890,7 @@ async def process_batch(event, state, start_message):
     cancel_event = asyncio.Event()
     try:
         state["active"] = True
+        state["cancelled"] = False
         save_state(state)
         await event.respond(start_message)
         await run_batch(event, state)
@@ -1122,7 +1149,7 @@ async def setfolder_cmd(event):
         return
     # While a batch runs, its loop holds the current state in memory.
     state = running_state or load_state()
-    if not state or state.get("cancelled") or state.get("mode") != "makechannel":
+    if not state or state.get("mode") != "makechannel" or (state.get("cancelled") and not state["items"]):
         await event.respond("No channel batch to change.")
         return
     state["folder"] = folder
@@ -1243,7 +1270,7 @@ async def resume_cmd(event):
         await event.respond("The batch is still running or waiting. Send /status or /cancel.")
         return
     state = load_state()
-    if not state or state.get("cancelled"):
+    if not state or (state.get("cancelled") and not state["items"]):
         await event.respond("No batch to resume.")
         return
     if state.get("active") and (state.get("awaiting_list") or not state["items"]):
@@ -1300,10 +1327,13 @@ async def cancel_cmd(event):
     if not state or not state.get("active"):
         await event.respond("Nothing to cancel.")
         return
+    started = any(i["status"] != "pending" or i.get("channel_id") for i in state["items"])
+    if not started:
+        state["items"] = []  # nothing was created, so there is nothing to resume
     state["active"] = False
     state["cancelled"] = True
     save_state(state)
-    await event.respond("Batch cancelled.")
+    await event.respond("Batch cancelled." + (" Send /resume to continue it later." if started else ""))
 
 
 # ---------------------------------------------------------------------------
